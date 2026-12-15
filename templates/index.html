@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pemetaan Kualitas Udara Manado — Ordinary Kriging</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --sky-50: #f0f9ff;
+      --sky-100: #e0f2fe;
+      --sky-200: #bae6fd;
+      --sky-300: #7dd3fc;
+      --sky-400: #38bdf8;
+      --sky-500: #0ea5e9;
+      --sky-600: #0284c7;
+      --sky-700: #0369a1;
+      --sky-900: #0c4a6e;
+      --slate-700: #334155;
+      --slate-500: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      display: flex;
+      height: 100vh;
+      background: var(--sky-50);
+      color: var(--sky-900);
+      overflow: hidden;
+    }
+
+    /* ================= SPLASH / LANDING SCREEN (BIRU MUDA) ================= */
+    #landingOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.35), transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(14, 165, 233, 0.30), transparent 50%),
+        linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #bae6fd 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+
+    #landingOverlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .landing-card {
+      max-width: 740px;
+      width: 100%;
+      text-align: center;
+      padding: 40px 32px;
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(16px);
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 24px 60px rgba(2, 132, 199, 0.18);
+    }
+
+    .landing-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--sky-100);
+      border: 1px solid var(--sky-300);
+      color: var(--sky-700);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 7px 16px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .landing-title {
+      margin: 0;
+      font-size: clamp(2rem, 4.5vw, 3.15rem);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      text-transform: uppercase;
+      background: linear-gradient(135deg, #0c4a6e 0%, #0284c7 55%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .landing-sub {
+      margin: 14px auto 28px;
+      max-width: 550px;
+      font-size: 0.96rem;
+      color: var(--slate-700);
+      line-height: 1.6;
+    }
+
+    .landing-actions {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 26px;
+    }
+
+    .btn-enter {
+      padding: 14px 34px;
+      font-size: 1rem;
+      font-weight: 700;
+      border-radius: 14px;
+      border: none;
+      cursor: pointer;
+      background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+      color: #ffffff;
+      box-shadow: 0 10px 24px rgba(2, 132, 199, 0.32);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-enter:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 28px rgba(2, 132, 199, 0.42);
+    }
+
+    .btn-scan {
+      padding: 13px 28px;
+      font-size: 1rem;
+      font-weight: 700;
+      border-radius: 14px;
+      cursor: pointer;
+      background: #ffffff;
+      color: var(--sky-700);
+      border: 1.5px solid var(--sky-300);
+      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.12);
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn-scan:hover {
+      background: var(--sky-50);
+      border-color: var(--sky-500);
+      transform: translateY(-2px);
+    }
+
+    .qr-section {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      background: #ffffff;
+      color: var(--sky-900);
+      padding: 18px 22px;
+      border-radius: 20px;
+      border: 1.5px solid var(--sky-200);
+      box-shadow: 0 12px 30px rgba(2, 132, 199, 0.12);
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .qr-section.highlight {
+      transform: scale(1.06);
+      box-shadow: 0 0 0 4px var(--sky-400), 0 18px 36px rgba(2, 132, 199, 0.28);
+    }
+
+    #qrcode {
+      padding: 6px;
+      background: #fff;
+      border-radius: 10px;
+    }
+
+    .qr-caption {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--sky-700);
+    }
+
+    .qr-url-edit {
+      margin-top: 8px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .qr-url-edit input {
+      font-size: 0.74rem;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--sky-200);
+      background: var(--sky-50);
+      width: 195px;
+      color: var(--sky-900);
+      outline: none;
+    }
+
+    .qr-url-edit button {
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--sky-600);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* ================= MAIN WEBGIS LAYOUT (BIRU MUDA) ================= */
+    #sidebar {
+      width: 390px;
+      background: #ffffff;
+      padding: 18px;
+      overflow-y: auto;
+      border-right: 1px solid var(--sky-200);
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      z-index: 1000;
+      box-shadow: 4px 0 20px rgba(2, 132, 199, 0.08);
+    }
+
+    .sidebar-header {
+      background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+      border: 1px solid var(--sky-200);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+
+    .btn-back-home {
+      background: #ffffff;
+      color: var(--sky-700);
+      border: 1px solid var(--sky-300);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s;
+    }
+
+    .btn-back-home:hover {
+      background: var(--sky-50);
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 800;
+      color: var(--sky-900);
+    }
+
+    p.sub {
+      margin: 3px 0 0;
+      font-size: 0.8rem;
+      color: var(--sky-700);
+      font-weight: 500;
+    }
+
+    label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: block;
+      margin-bottom: 5px;
+      color: var(--sky-900);
+    }
+
+    select {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--sky-200);
+      font-size: 0.86rem;
+      font-weight: 500;
+      background: var(--sky-50);
+      color: var(--sky-900);
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    select:focus {
+      border-color: var(--sky-500);
+      background: #ffffff;
+    }
+
+    button.action-btn {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+      color: #ffffff;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.25);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+
+    button.action-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px rgba(2, 132, 199, 0.35);
+    }
+
+    .status-badge {
+      font-size: 0.76rem;
+      color: var(--sky-700);
+      background: var(--sky-100);
+      border: 1px solid var(--sky-200);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* Kartu Ringkasan Statistik Cepat */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: var(--sky-50);
+      border: 1px solid var(--sky-200);
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--sky-700);
+      text-transform: uppercase;
+    }
+
+    .stat-val {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: var(--sky-900);
+      margin-top: 2px;
+    }
+
+    .card {
+      background: #ffffff;
+      border: 1.5px solid var(--sky-100);
+      border-radius: 14px;
+      padding: 13px;
+      font-size: 0.82rem;
+      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.05);
+    }
+
+    .card-title {
+      font-weight: 700;
+      color: var(--sky-900);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-bar {
+      height: 12px;
+      border-radius: 999px;
+      margin: 8px 0 5px;
+      background: linear-gradient(to right, #10b981, #facc15, #ef4444);
+    }
+
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--slate-700);
+    }
+
+    #map-container {
+      flex: 1;
+      position: relative;
+      height: 100%;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .gmaps-search {
+      position: absolute;
+      top: 16px;
+      left: 54px;
+      z-index: 1000;
+      width: 340px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1.5px solid var(--sky-300);
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(2, 132, 199, 0.18);
+      display: flex;
+      align-items: center;
+      padding: 5px 16px;
+    }
+
+    .gmaps-search input {
+      border: none;
+      outline: none;
+      background: transparent;
+      padding: 7px 8px;
+      font-size: 0.86rem;
+      font-weight: 500;
+      color: var(--sky-900);
+      width: 100%;
+    }
+
+    .gmaps-search input::placeholder {
+      color: var(--slate-500);
+    }
+  </style>
+</head>
+<body>
+  <!-- ================= TAMPILAN AWAL (LANDING SCREEN) ================= -->
+  <div id="landingOverlay">
+    <div class="landing-card">
+      <div class="landing-badge">🌤️ Komputasi Geostatistik • Ordinary Kriging</div>
+      <h1 class="landing-title">Pemetaan Kualitas Udara Manado</h1>
+      <p class="landing-sub">
+        Sistem Informasi Geografis interaktif untuk memetakan sebaran polutan udara
+        (PM2.5, PM10, CO, CO2, HCHO, dan TVOC) pada 328 titik sampel di 91 kelurahan
+        Kota Manado menggunakan interpolasi permukaan kontinu.
+      </p>
+
+      <!-- Tombol Klik Masuk & Scan Jo berdampingan -->
+      <div class="landing-actions">
+        <button class="btn-enter" onclick="enterApp()">Klik Masuk &rarr;</button>
+        <button class="btn-scan" onclick="highlightQR()">📱 Scan Jo</button>
+      </div>
+
+      <!-- Barcode / QR Code di bawah tombol -->
+      <div class="qr-section" id="qrBox">
+        <div id="qrcode"></div>
+        <div class="qr-caption" id="qrStatusText">Scan Barcode untuk Akses Cepat</div>
+        <div class="qr-url-edit">
+          <input type="text" id="qrUrlInput" placeholder="Link URL..." />
+          <button type="button" onclick="regenerateQR()">Update</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SIDEBAR & PETA WEBGIS ================= -->
+  <div id="sidebar">
+    <div class="sidebar-header">
+      <button class="btn-back-home" onclick="showLanding()">&larr; Halaman Awal & Barcode</button>
+      <h2>Kualitas Udara Manado</h2>
+      <p class="sub">Interpolasi Ordinary Kriging • 328 Titik Sampel</p>
+    </div>
+
+    <div>
+      <label for="paramSelect">Parameter Polutan:</label>
+      <select id="paramSelect" onchange="loadKriging()">
+        {% for p in parameters %}
+        <option value="{{ p }}">{{ p }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label for="modelSelect">Model Variogram:</label>
+      <select id="modelSelect" onchange="loadKriging()">
+        <option value="spherical" selected>Spherical</option>
+        <option value="exponential">Exponential</option>
+        <option value="gaussian">Gaussian</option>
+        <option value="linear">Linear</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="resSelect">Resolusi Grid Interpolasi:</label>
+      <select id="resSelect" onchange="loadKriging()">
+        <option value="40">40 × 40 (Grid Terlihat)</option>
+        <option value="75" selected>75 × 75 (Halus & Optimal)</option>
+        <option value="110">110 × 110 (Sangat Halus)</option>
+      </select>
+    </div>
+
+    <button class="action-btn" id="btnRun" onclick="loadKriging()">Hitung & Tampilkan Kriging</button>
+    <div id="statusBadge" class="status-badge">Menunggu perhitungan...</div>
+
+    <!-- Ringkasan Statistik Estimasi -->
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Min Est.</div>
+        <div class="stat-val" id="statMin">-</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Rata-rata</div>
+        <div class="stat-val" id="statMean">-</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Maks Est.</div>
+        <div class="stat-val" id="statMax">-</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🎨 Legenda Permukaan Kontinu (P5 – P95)</div>
+      <div class="legend-bar"></div>
+      <div class="legend-labels">
+        <span id="minLabel">-</span>
+        <span id="midLabel">-</span>
+        <span id="maxLabel">-</span>
+      </div>
+      <div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">
+        <label style="display:inline-flex; align-items:center; gap:7px; font-weight:600; margin:0; cursor:pointer;">
+          <input type="checkbox" id="toggleKriging" checked onchange="toggleLayer(krigingOverlay, this.checked)" style="width:auto; accent-color:#0284c7;" />
+          Tampilkan Permukaan Kriging
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:7px; font-weight:600; margin:0; cursor:pointer;">
+          <input type="checkbox" id="togglePoints" checked onchange="toggleLayer(pointsLayer, this.checked)" style="width:auto; accent-color:#0284c7;" />
+          Tampilkan Pin Titik Sampel Manado
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📈 Parameter Model Variogram (Meter)</div>
+      <div id="varInfo" style="margin-top:6px; line-height:1.55; color:var(--slate-700);">Memuat...</div>
+      <canvas id="variogramChart" height="165" style="margin-top:10px;"></canvas>
+    </div>
+  </div>
+
+  <div id="map-container">
+    <div class="gmaps-search">
+      <span>🔍</span>
+      <input type="text" id="searchKelurahan" list="kelurahanList" placeholder="Cari kelurahan di Manado (mis. Calaca)..." onchange="flyToKelurahan()" />
+      <datalist id="kelurahanList"></datalist>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <script>
+    function initQR(urlText) {
+      const container = document.getElementById("qrcode");
+      container.innerHTML = "";
+      new QRCode(container, {
+        text: urlText,
+        width: 135,
+        height: 135,
+        colorDark: "#0369a1",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+
+    function regenerateQR() {
+      const val = document.getElementById("qrUrlInput").value.trim();
+      if (!val) return;
+      initQR(val);
+      document.getElementById("qrStatusText").textContent = "Barcode Diperbarui!";
+    }
+
+    function highlightQR() {
+      const box = document.getElementById("qrBox");
+      const caption = document.getElementById("qrStatusText");
+      box.classList.remove("highlight");
+      void box.offsetWidth;
+      box.classList.add("highlight");
+      caption.textContent = "Arahkan Kamera HP ke Barcode Ini!";
+    }
+
+    function enterApp() {
+      document.getElementById("landingOverlay").classList.add("hidden");
+      setTimeout(() => { map.invalidateSize(); }, 300);
+    }
+
+    function showLanding() {
+      document.getElementById("landingOverlay").classList.remove("hidden");
+    }
+
+    const defaultUrl = window.location.href;
+    document.getElementById("qrUrlInput").value = defaultUrl;
+    initQR(defaultUrl);
+
+    const googleStreets = L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+      maxZoom: 20, attribution: "&copy; Google Maps"
+    });
+    const googleHybrid = L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
+      maxZoom: 20, attribution: "&copy; Google Satellite Hybrid"
+    });
+    const googleSat = L.tileLayer("https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", {
+      maxZoom: 20, attribution: "&copy; Google Satellite"
+    });
+
+    const map = L.map("map", {
+      center: [1.485, 124.848],
+      zoom: 13,
+      layers: [googleStreets]
+    });
+
+    L.control.layers({
+      "Google Maps (Jalan)": googleStreets,
+      "Google Hybrid (Satelit + Jalan)": googleHybrid,
+      "Google Satellite": googleSat
+    }, null, { position: "topright" }).addTo(map);
+
+    let krigingOverlay = null;
+    let pointsLayer = L.layerGroup().addTo(map);
+    let varChart = null;
+    let currentData = null;
+    let markerLookup = {};
+
+    function getPercentile(arr, p) {
+      const sorted = arr.slice().sort((a, b) => a - b);
+      const idx = Math.floor((sorted.length - 1) * p);
+      return sorted[idx];
+    }
+
+    function getRGB(val, low, high) {
+      const ratio = high === low ? 0.5 : Math.max(0, Math.min(1, (val - low) / (high - low)));
+      let r, g, b = 30;
+      if (ratio < 0.5) {
+        const t = ratio * 2;
+        r = Math.round(16 + (250 - 16) * t);
+        g = Math.round(185 + (204 - 185) * t);
+      } else {
+        const t = (ratio - 0.5) * 2;
+        r = Math.round(250 + (239 - 250) * t);
+        g = Math.round(204 + (68 - 204) * t);
+      }
+      return [r, g, b];
+    }
+
+    function toggleLayer(layer, show) {
+      if (!layer) return;
+      if (show) map.addLayer(layer);
+      else map.removeLayer(layer);
+    }
+
+    function flyToKelurahan() {
+      const query = document.getElementById("searchKelurahan").value.trim().toLowerCase();
+      if (!query || !markerLookup[query]) return;
+      const target = markerLookup[query];
+      map.flyTo([target.lat, target.lon], 16, { duration: 1.2 });
+      target.marker.openPopup();
+    }
+
+    function createSmoothOverlay(data, cMin, cMax) {
+      const lons = data.grid_lon;
+      const lats = data.grid_lat;
+      const z = data.z_pred;
+      const rows = lats.length;
+      const cols = lons.length;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = cols;
+      canvas.height = rows;
+      const ctx = canvas.getContext("2d");
+      const imgData = ctx.createImageData(cols, rows);
+
+      const samplePts = data.points;
+      const maxDistDeg = 0.018;
+
+      for (let i = 0; i < rows; i++) {
+        const lat = lats[rows - 1 - i];
+        const zRow = z[rows - 1 - i];
+        for (let j = 0; j < cols; j++) {
+          const lon = lons[j];
+          const val = zRow[j];
+          const idx = (i * cols + j) * 4;
+
+          let minD2 = Infinity;
+          for (let k = 0; k < samplePts.length; k++) {
+            const dLat = lat - samplePts[k].lat;
+            const dLon = lon - samplePts[k].lon;
+            const d2 = dLat * dLat + dLon * dLon;
+            if (d2 < minD2) minD2 = d2;
+          }
+
+          if (val === null || isNaN(val) || Math.sqrt(minD2) > maxDistDeg) {
+            imgData.data[idx + 3] = 0;
+          } else {
+            const [r, g, b] = getRGB(val, cMin, cMax);
+            imgData.data[idx] = r;
+            imgData.data[idx + 1] = g;
+            imgData.data[idx + 2] = b;
+            imgData.data[idx + 3] = 160;
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const dLon = (lons[1] - lons[0]) / 2;
+      const dLat = (lats[1] - lats[0]) / 2;
+      const bounds = [
+        [lats[0] - dLat, lons[0] - dLon],
+        [lats[rows - 1] + dLat, lons[cols - 1] + dLon]
+      ];
+      return L.imageOverlay(canvas.toDataURL(), bounds, { interactive: false });
+    }
+
+    map.on("click", function (e) {
+      if (!currentData) return;
+      const { lat, lng } = e.latlng;
+      const lats = currentData.grid_lat;
+      const lons = currentData.grid_lon;
+      if (lat < lats[0] || lat > lats[lats.length - 1] || lng < lons[0] || lng > lons[lons.length - 1]) return;
+
+      let closestI = 0, closestJ = 0;
+      lats.forEach((v, idx) => { if (Math.abs(v - lat) < Math.abs(lats[closestI] - lat)) closestI = idx; });
+      lons.forEach((v, idx) => { if (Math.abs(v - lng) < Math.abs(lons[closestJ] - lng)) closestJ = idx; });
+
+      const predVal = currentData.z_pred[closestI][closestJ];
+      const varVal = currentData.variance[closestI][closestJ];
+
+      L.popup()
+        .setLatLng(e.latlng)
+        .setContent(
+          `<div style="font-family:'Plus Jakarta Sans',sans-serif;line-height:1.5;">` +
+          `<b style="color:#0369a1;">Estimasi Ordinary Kriging (${currentData.model})</b><br>` +
+          `Koordinat: ${lat.toFixed(5)}, ${lng.toFixed(5)}<br>` +
+          `Parameter: ${currentData.parameter}<br>` +
+          `Nilai Prediksi: <b style="color:#0284c7;">${predVal}</b><br>` +
+          `Kriging Variance: ${varVal}</div>`
+        )
+        .openOn(map);
+    });
+
+    async function loadKriging() {
+      const btn = document.getElementById("btnRun");
+      const badge = document.getElementById("statusBadge");
+      btn.textContent = "Menghitung Ordinary Kriging...";
+      btn.disabled = true;
+
+      const rawParam = document.getElementById("paramSelect").value;
+      const param = encodeURIComponent(rawParam);
+      const model = document.getElementById("modelSelect").value;
+      const res = document.getElementById("resSelect").value;
+
+      const response = await fetch(`/api/kriging?param=${param}&model=${model}&res=${res}&t=${Date.now()}`);
+      const data = await response.json();
+      currentData = data;
+
+      const flatZ = data.z_pred.flat().filter(v => v !== null && !isNaN(v));
+      const cMin = getPercentile(flatZ, 0.05);
+      const cMax = getPercentile(flatZ, 0.95);
+      const meanVal = flatZ.reduce((a, b) => a + b, 0) / flatZ.length;
+
+      document.getElementById("statMin").textContent = data.min_val.toFixed(2);
+      document.getElementById("statMean").textContent = meanVal.toFixed(2);
+      document.getElementById("statMax").textContent = data.max_val.toFixed(2);
+
+      if (krigingOverlay) map.removeLayer(krigingOverlay);
+      pointsLayer.clearLayers();
+      markerLookup = {};
+      const datalist = document.getElementById("kelurahanList");
+      datalist.innerHTML = "";
+      const seenKelurahan = new Set();
+
+      krigingOverlay = createSmoothOverlay(data, cMin, cMax);
+      if (document.getElementById("toggleKriging").checked) {
+        krigingOverlay.addTo(map);
+      }
+
+      data.points.forEach(pt => {
+        const [r, g, b] = getRGB(pt.value, cMin, cMax);
+        const marker = L.circleMarker([pt.lat, pt.lon], {
+          radius: 4.5,
+          color: "#ffffff",
+          weight: 1.3,
+          fillColor: `rgb(${r},${g},${b})`,
+          fillOpacity: 1
+        });
+        marker.bindPopup(
+          `<div style="font-family:'Plus Jakarta Sans',sans-serif;line-height:1.5;">` +
+          `<b style="color:#0369a1;">Kel. ${pt.kelurahan} (${pt.kode})</b><br>` +
+          `Intensitas: ${pt.intensitas}<br>` +
+          `${data.parameter}: <b style="color:#0284c7;">${pt.value}</b><br>` +
+          `Koordinat: ${pt.lat}, ${pt.lon}</div>`
+        );
+        marker.addTo(pointsLayer);
+
+        const key = pt.kelurahan.toLowerCase();
+        if (!seenKelurahan.has(key)) {
+          seenKelurahan.add(key);
+          markerLookup[key] = { lat: pt.lat, lon: pt.lon, marker };
+          const opt = document.createElement("option");
+          opt.value = pt.kelurahan;
+          datalist.appendChild(opt);
+        }
+      });
+
+      document.getElementById("minLabel").textContent = cMin.toFixed(2);
+      document.getElementById("midLabel").textContent = ((cMin + cMax) / 2).toFixed(2);
+      document.getElementById("maxLabel").textContent = cMax.toFixed(2);
+
+      const vp = data.variogram_params;
+      const infoHTML = data.model === "linear"
+        ? `Slope: <b>${vp[0]}</b> | Nugget: <b>${vp[1]}</b>`
+        : `Partial Sill: <b>${vp[0]}</b> | Range: <b>${vp[1]} m</b> | Nugget: <b>${vp[2]}</b>`;
+      document.getElementById("varInfo").innerHTML = infoHTML;
+
+      const ctx = document.getElementById("variogramChart").getContext("2d");
+      if (varChart) varChart.destroy();
+      varChart = new Chart(ctx, {
+        type: "scatter",
+        data: {
+          datasets: [{
+            label: `Semivariogram (${rawParam})`,
+            data: data.lags.map((lag, idx) => ({ x: lag, y: data.semivariance[idx] })),
+            backgroundColor: "#0284c7",
+            pointRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            x: { title: { display: true, text: "Lag Distance (meter)" } },
+            y: { title: { display: true, text: "Semivariance γ(h)" }, beginAtZero: true }
+          }
+        }
+      });
+
+      badge.textContent = `Aktif: ${rawParam} | ${model.toUpperCase()} | ${res}×${res}`;
+      btn.textContent = "Hitung & Tampilkan Kriging";
+      btn.disabled = false;
+    }
+
+    loadKriging();
+  </script>
+</body>
+</html>
